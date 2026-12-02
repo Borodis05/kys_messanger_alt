@@ -57,6 +57,7 @@ $requiredFiles = @(
     "certs\server.crt",
     "certs\server.key",
     "packaging\CLIENT_README.txt",
+    "packaging\VISUAL_CLIENT_README.txt",
     "packaging\SERVER_README.txt"
 )
 foreach ($relativePath in $requiredFiles) {
@@ -69,9 +70,10 @@ foreach ($relativePath in $requiredFiles) {
 $buildPath = Join-Path $workspacePath "build"
 $releasePath = Join-Path $workspacePath "release"
 $clientPath = Join-Path $releasePath "ChatClient"
+$visualClientPath = Join-Path $releasePath "ChatVisualClient"
 $serverPath = Join-Path $releasePath "ChatServer"
 
-foreach ($targetPath in @($buildPath, $clientPath, $serverPath)) {
+foreach ($targetPath in @($buildPath, $clientPath, $visualClientPath, $serverPath)) {
     $absoluteTarget = [IO.Path]::GetFullPath($targetPath)
     if (-not $absoluteTarget.StartsWith($workspacePath + [IO.Path]::DirectorySeparatorChar)) {
         throw "Небезопасный путь сборки: $absoluteTarget"
@@ -81,7 +83,8 @@ foreach ($targetPath in @($buildPath, $clientPath, $serverPath)) {
     }
 }
 
-New-Item -ItemType Directory -Path $clientPath, $serverPath -Force | Out-Null
+New-Item -ItemType Directory -Path `
+    $clientPath, $visualClientPath, $serverPath -Force | Out-Null
 
 & $pyInstaller --noconfirm --clean --onefile --console `
     --name ChatClient `
@@ -91,6 +94,15 @@ New-Item -ItemType Directory -Path $clientPath, $serverPath -Force | Out-Null
     --specpath (Join-Path $buildPath "spec") `
     (Join-Path $workspacePath "client\client.py")
 if ($LASTEXITCODE -ne 0) { throw "Не удалось собрать ChatClient.exe" }
+
+& $pyInstaller --noconfirm --clean --onefile --windowed `
+    --name ChatVisualClient `
+    --paths $workspacePath `
+    --distpath $visualClientPath `
+    --workpath (Join-Path $buildPath "visual-client") `
+    --specpath (Join-Path $buildPath "spec") `
+    (Join-Path $workspacePath "client\gui_client.py")
+if ($LASTEXITCODE -ne 0) { throw "Не удалось собрать ChatVisualClient.exe" }
 
 & $pyInstaller --noconfirm --clean --onefile --console `
     --name ChatServer `
@@ -103,25 +115,34 @@ if ($LASTEXITCODE -ne 0) { throw "Не удалось собрать ChatServer.
 
 New-Item -ItemType Directory -Path `
     (Join-Path $clientPath "certs"), `
+    (Join-Path $visualClientPath "certs"), `
     (Join-Path $serverPath "certs") -Force | Out-Null
 
 Copy-Item -LiteralPath (Join-Path $workspacePath "certs\ca.crt") `
     -Destination (Join-Path $clientPath "certs\ca.crt")
+Copy-Item -LiteralPath (Join-Path $workspacePath "certs\ca.crt") `
+    -Destination (Join-Path $visualClientPath "certs\ca.crt")
 Copy-Item -LiteralPath (Join-Path $workspacePath "certs\server.crt") `
     -Destination (Join-Path $serverPath "certs\server.crt")
 Copy-Item -LiteralPath (Join-Path $workspacePath "certs\server.key") `
     -Destination (Join-Path $serverPath "certs\server.key")
 Copy-Item -LiteralPath (Join-Path $workspacePath "packaging\CLIENT_README.txt") `
     -Destination (Join-Path $clientPath "README.txt")
+Copy-Item -LiteralPath (Join-Path $workspacePath "packaging\VISUAL_CLIENT_README.txt") `
+    -Destination (Join-Path $visualClientPath "README.txt")
 Copy-Item -LiteralPath (Join-Path $workspacePath "packaging\SERVER_README.txt") `
     -Destination (Join-Path $serverPath "README.txt")
 
 $clientArchive = Join-Path $releasePath "ChatClient-windows-x64.zip"
+$visualClientArchive = Join-Path $releasePath "ChatVisualClient-windows-x64.zip"
 $serverArchive = Join-Path $releasePath "ChatServer-windows-x64.zip"
 Compress-Archive -Path (Join-Path $clientPath "*") -DestinationPath $clientArchive -Force
+Compress-Archive -Path (Join-Path $visualClientPath "*") `
+    -DestinationPath $visualClientArchive -Force
 Compress-Archive -Path (Join-Path $serverPath "*") -DestinationPath $serverArchive -Force
 
 Write-Output "Сборка готова:"
 Write-Output "  $clientArchive"
+Write-Output "  $visualClientArchive"
 Write-Output "  $serverArchive"
 Write-Output "Закрытый ключ CA (ca.key) в архивы не добавлен."
